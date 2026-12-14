@@ -138,13 +138,15 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Draws the app background behind transparent system bars (immersive, edge-to-edge).
-     * Status/navigation bar icon contrast follows the current light/dark theme.
+     * Immersive layout: content extends below the system bars, but the status and navigation
+     * bars keep an OPAQUE background so scrolled content never shows through the clock / icons.
+     * Colors are resolved from the active theme (light/dark), so the surrounding UI stays seamless.
      */
     private void setupEdgeToEdge() {
         Window window = getWindow();
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
+        final int barColor = resolveColor(android.R.attr.colorPrimaryDark);
+        window.setStatusBarColor(barColor);
+        window.setNavigationBarColor(barColor);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.setStatusBarContrastEnforced(false);
             window.setNavigationBarContrastEnforced(false);
@@ -152,11 +154,24 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false);
         } else {
+            // Lay out behind the bars, while the bars themselves stay colored (not transparent).
             window.getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                             | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
+    }
+
+    /** Resolves a theme attribute (e.g. colorPrimaryDark) to an ARGB color. */
+    private int resolveColor(int attr) {
+        android.util.TypedValue value = new android.util.TypedValue();
+        if (getTheme().resolveAttribute(attr, value, true)) {
+            if (value.resourceId != 0) {
+                return getResources().getColor(value.resourceId, getTheme());
+            }
+            return value.data;
+        }
+        return Color.TRANSPARENT;
     }
 
     /** Pads the header/content so nothing is hidden behind the status or navigation bars. */
