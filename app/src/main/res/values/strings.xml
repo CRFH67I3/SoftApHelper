@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">SoftApHelper</string>
-    <string name="app_subtitle">Android 热点增强 · Xposed</string>
+    <string name="app_subtitle">Xposed 热点增强模块</string>
     <string name="app_description">固定热点 IPv4、自定义或随机 BSSID、锁定 5G 信道与带宽、阻止向客户端下发 IPv6。</string>
 
     <string name="section_ip">热点 IP</string>

@@ -1,27 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Accent / brand palette -->
-    <color name="primary">#FF3D5AFE</color>
-    <color name="primary_dark">#FF1A237E</color>
-    <color name="primary_light">#FFE8EBFF</color>
-    <color name="accent">#FF00BFA5</color>
+    <!-- Clean light palette (semantic names, used by layouts/drawables) -->
+    <color name="background">#FFF5F6F8</color>
+    <color name="surface">#FFFFFFFF</color>
+    <color name="surface_variant">#FFF0F2F5</color>
+    <color name="outline">#FFE4E7EC</color>
 
-    <!-- Surfaces -->
-    <color name="background">#FFF3F5F9</color>
-    <color name="card">#FFFFFFFF</color>
-    <color name="divider">#FFE5E7EB</color>
-
-    <!-- Text -->
-    <color name="text_primary">#FF16181D</color>
+    <color name="text_primary">#FF111318</color>
     <color name="text_secondary">#FF6B7280</color>
-    <color name="text_on_primary">#FFFFFFFF</color>
+    <color name="text_tertiary">#FF9AA1AB</color>
 
-    <!-- Status -->
-    <color name="success">#FF2E7D32</color>
-
-    <!-- Header gradient -->
-    <color name="header_start">#FF4B5EF5</color>
-    <color name="header_end">#FF6A3BF0</color>
+    <color name="accent">#FF2F6BFF</color>
+    <color name="accent_pressed">#FF1E52DB</color>
+    <color name="on_accent">#FFFFFFFF</color>
+    <color name="success">#FF15A34A</color>
 
     <!-- Legacy defaults kept for launcher resources -->
     <color name="purple_200">#FFBB86FC</color>

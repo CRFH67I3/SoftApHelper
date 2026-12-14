@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark palette; overrides the semantic colors above when system is in dark mode -->
+    <color name="background">#FF0E1013</color>
+    <color name="surface">#FF171A20</color>
+    <color name="surface_variant">#FF20242B</color>
+    <color name="outline">#FF2C3139</color>
+
+    <color name="text_primary">#FFF3F5F8</color>
+    <color name="text_secondary">#FF9BA3AE</color>
+    <color name="text_tertiary">#FF6E7681</color>
+
+    <color name="accent">#FF6F97FF</color>
+    <color name="accent_pressed">#FF4F7BF0</color>
+    <color name="on_accent">#FFFFFFFF</color>
+    <color name="success">#FF34D399</color>
+</resources>

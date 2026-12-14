@@ -5,11 +5,15 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.ContentObserver;
+import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
@@ -65,10 +69,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setupEdgeToEdge();
         if (getActionBar() != null) {
             getActionBar().hide();
         }
         setContentView(R.layout.activity_main);
+
+        applySystemBarInsets();
 
         prefs = ConfigContract.getPrefs(this);
         bssidInput = findViewById(R.id.bssid_input);
@@ -126,6 +133,47 @@ public class MainActivity extends Activity {
         findViewById(R.id.save_bssid).setOnClickListener(v -> saveConfig());
         findViewById(R.id.open_hotspot_settings).setOnClickListener(v -> openHotspotSettings());
         updateStatus();
+    }
+
+    /**
+     * Draws the app background behind transparent system bars (immersive, edge-to-edge).
+     * Status/navigation bar icon contrast follows the current light/dark theme.
+     */
+    private void setupEdgeToEdge() {
+        Window window = getWindow();
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false);
+        } else {
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+
+    /** Pads the header/content so nothing is hidden behind the status or navigation bars. */
+    private void applySystemBarInsets() {
+        final View root = findViewById(R.id.root_scroll);
+        final View header = findViewById(R.id.header);
+        if (root == null || header == null) {
+            return;
+        }
+        final int headerBaseTop = header.getPaddingTop();
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top = insets.getSystemWindowInsetTop();
+            int bottom = insets.getSystemWindowInsetBottom();
+            header.setPadding(header.getPaddingLeft(), headerBaseTop + top,
+                    header.getPaddingRight(), header.getPaddingBottom());
+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(),
+                    v.getPaddingRight(), bottom);
+            return insets;
+        });
     }
 
     private void openHotspotSettings() {
