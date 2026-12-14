@@ -1,26 +1,35 @@
 <resources>
     <string name="app_name">SoftApHelper</string>
+    <string name="app_subtitle">Android 热点增强 · Xposed</string>
+    <string name="app_description">固定热点 IPv4、自定义或随机 BSSID、锁定 5G 信道与带宽、阻止向客户端下发 IPv6。</string>
+
+    <string name="section_ip">热点 IP</string>
+    <string name="section_bssid">热点 MAC 地址（BSSID）</string>
+    <string name="section_5g">5G 信道与带宽</string>
+    <string name="section_other">其他</string>
+    <string name="section_status">当前状态</string>
+
     <string name="bssid_label">BSSID</string>
     <string name="bssid_hint">aa:bb:cc:dd:ee:ff</string>
-    <string name="bssid_enable">替换热点MAC地址</string>
-    <string name="random_mac_each_time">每次启动热点随机MAC地址</string>
+    <string name="bssid_enable">替换热点 MAC 地址</string>
+    <string name="random_mac_each_time">每次启动热点随机 MAC 地址</string>
     <string name="random">随机</string>
     <string name="ip_label">热点 IP</string>
-    <string name="ip_label_effective">热点 IP（实际IP：%1$s）</string>
+    <string name="ip_label_effective">热点 IP（实际 IP：%1$s）</string>
     <string name="hotspot_type_wifi">Wi-Fi 热点</string>
     <string name="hotspot_type_ethernet">以太网热点</string>
     <string name="ip_hint">192.168.1.1</string>
     <string name="lock5g_label">5G 锁定</string>
-    <string name="lock5g_enable">启用 5G 信道/带宽锁定</string>
+    <string name="lock5g_enable">启用 5G 信道 / 带宽锁定</string>
     <string name="lock5g_channels_label">5G 信道（逗号分隔）</string>
     <string name="lock5g_channels_hint">149,153,157,161,165</string>
     <string name="lock5g_channels_preset_1">36,40,44</string>
     <string name="lock5g_channels_preset_2">149,153,157,161,165</string>
     <string name="lock5g_bandwidth_label">带宽（MHz，受硬件限制）</string>
     <string name="block_ipv6_enable">阻止热点下发 IPv6（实验性功能）</string>
-    <string name="save">保存</string>
-    <string name="apply_on_restart_hint">下次开启热点时生效</string>
-    <string name="open_hotspot_settings">打开热点设置</string>
+    <string name="save">保存配置</string>
+    <string name="apply_on_restart_hint">修改后需重新开启热点才能生效</string>
+    <string name="open_hotspot_settings">打开系统热点设置</string>
     <string name="no_settings_page">未找到热点设置页面</string>
     <string name="saved_toast">已保存</string>
     <string name="invalid_bssid">BSSID 格式应为 aa:bb:cc:dd:ee:ff</string>

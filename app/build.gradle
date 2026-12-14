@@ -3,30 +3,47 @@ plugins {
 }
 
 android {
-    compileSdk 36
-    buildToolsVersion "36.1.0"
+    namespace 'com.xhy.xp.softaphelper'
+    compileSdk 37
+    buildToolsVersion "37.0.0"
 
     defaultConfig {
         applicationId "com.xhy.xp.softaphelper"
-        minSdk 23
-        targetSdk 33
-        versionCode 1200
-        versionName "1.200"
+        minSdk 26
+        targetSdk 36
+        versionCode 1201
+        versionName "1.201"
     }
 
     buildTypes {
         release {
+            // 无需签名 (no signing): assembleRelease produces app-release-unsigned.apk
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
-    namespace 'com.xhy.xp.softaphelper'
+
+    // Keep the modern libxposed module descriptors inside the APK.
+    packaging {
+        resources {
+            merges += ['META-INF/xposed/*']
+            excludes += ['**']
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
 }
 
 dependencies {
-    compileOnly files('libs/api-82.jar')
+    // Modern Xposed API (API 102). compileOnly: provided by the Xposed framework at runtime.
+    compileOnly 'io.github.libxposed:api:102.0.0'
+    compileOnly 'io.github.libxposed:annotation:1.0.0'
 }

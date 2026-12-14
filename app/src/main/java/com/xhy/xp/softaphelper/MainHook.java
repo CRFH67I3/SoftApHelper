@@ -1,7 +1,5 @@
 package com.xhy.xp.softaphelper;
 
-import static de.robv.android.xposed.XposedHelpers.findAndHookMethod;
-
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -9,7 +7,6 @@ import android.net.IpPrefix;
 import android.net.LinkAddress;
 import android.net.MacAddress;
 import android.net.wifi.SoftApConfiguration;
-import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.util.Log;
 import android.util.SparseIntArray;
@@ -24,23 +21,30 @@ import java.net.NetworkInterface;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XC_MethodReplacement;
-import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_LoadPackage;
+import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam;
+import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam;
+import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam;
 
-public class MainHook implements IXposedHookLoadPackage {
+/**
+ * SoftApHelper module entry.
+ *
+ * <p>Migrated from the legacy {@code de.robv.android.xposed} API to the modern
+ * libxposed API (io.github.libxposed:api:102). The hook model is now an
+ * interceptor chain: modules implement {@link io.github.libxposed.api.XposedInterface.Hooker}
+ * and call {@code hook(executable).intercept(...)} instead of the old
+ * {@code XC_MethodHook}/{@code XC_MethodReplacement} callbacks.</p>
+ */
+public class MainHook extends XposedModule {
 
     public static final String TAG = "SoftApHelper";
 
-    private static final String className_P = "com.android.server.connectivity.tethering.TetherInterfaceStateMachine";
+    private static final String className_P =
+            "com.android.server.connectivity.tethering.TetherInterfaceStateMachine";
     private static final String className_Q = "android.net.ip.IpServer";
 
     private static final String methodName_P_Q = "getRandomWifiIPv4Address";
@@ -66,8 +70,7 @@ public class MainHook implements IXposedHookLoadPackage {
     private static final String P2P_HOST_IFACE_ADDRESS = "192.168.49.1/24";
     private static final String ETHERNET_HOST_IFACE_ADDRESS = "192.168.45.1/24";
 
-    private static HashMap<Integer, String> AddressMap = new HashMap<>();
-
+    private static final HashMap<Integer, String> AddressMap = new HashMap<>();
 
     public static final int BAND_5GHZ = 1 << 1;
 
@@ -87,8 +90,23 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     private static volatile Context sContext;
-    private static boolean sIpv6BlockHookInstalled;
     private static volatile String sLastEffectiveIp;
+
+    /** Guard so hooks are only installed once per process. */
+    private volatile boolean hooksInstalled;
+
+    private void logI(String msg) {
+        log(Log.INFO, TAG, msg);
+    }
+
+    private void logW(String msg) {
+        log(Log.WARN, TAG, msg);
+    }
+
+    @SuppressWarnings("unused")
+    private void logE(String msg, Throwable tr) {
+        log(Log.ERROR, TAG, msg, tr);
+    }
 
     private static Context getContext() {
         Context context = sContext;
@@ -96,16 +114,24 @@ public class MainHook implements IXposedHookLoadPackage {
             return context;
         }
         try {
-            context = (Context) XposedHelpers.callStaticMethod(
-                    Class.forName("android.app.AppGlobals"), "getInitialApplication");
+            Class<?> appGlobals = Class.forName("android.app.AppGlobals");
+            Method getInitialApplication = appGlobals.getDeclaredMethod("getInitialApplication");
+            getInitialApplication.setAccessible(true);
+            context = (Context) getInitialApplication.invoke(null);
         } catch (Throwable ignored) {
         }
         if (context == null) {
             try {
-                Object activityThread = XposedHelpers.callStaticMethod(
-                        Class.forName("android.app.ActivityThread"), "currentActivityThread");
+                Class<?> activityThreadClass = Class.forName("android.app.ActivityThread");
+                Method currentActivityThread =
+                        activityThreadClass.getDeclaredMethod("currentActivityThread");
+                currentActivityThread.setAccessible(true);
+                Object activityThread = currentActivityThread.invoke(null);
                 if (activityThread != null) {
-                    context = (Context) XposedHelpers.callMethod(activityThread, "getSystemContext");
+                    Method getSystemContext =
+                            activityThread.getClass().getDeclaredMethod("getSystemContext");
+                    getSystemContext.setAccessible(true);
+                    context = (Context) getSystemContext.invoke(activityThread);
                 }
             } catch (Throwable ignored) {
             }
@@ -235,7 +261,7 @@ public class MainHook implements IXposedHookLoadPackage {
     private Config readConfig() {
         Context context = getContext();
         if (context == null) {
-            XposedBridge.log("[" + TAG + "] [Warning]: no context, config unavailable.");
+            logW("[Warning]: no context, config unavailable.");
             return null;
         }
         try (Cursor cursor = context.getContentResolver().query(
@@ -258,29 +284,33 @@ public class MainHook implements IXposedHookLoadPackage {
                         cursor.getInt(7) != 0);
             }
         } catch (Throwable throwable) {
-            XposedBridge.log("[" + TAG + "] [Warning]: read config failed: " + throwable);
+            logW("[Warning]: read config failed: " + throwable);
         }
         return null;
     }
 
     private String getConflictReason(Class<?> klass, Object thiz, IpPrefix prefix) throws Exception {
-        Field field_mPrivateAddressCoordinator = ReflectUtils.findField(klass, "mPrivateAddressCoordinator");
-        if(field_mPrivateAddressCoordinator == null){
+        Field field_mPrivateAddressCoordinator =
+                ReflectUtils.findField(klass, "mPrivateAddressCoordinator");
+        if (field_mPrivateAddressCoordinator == null) {
             // Android 15+: coordinator is no longer reachable from IpServer, scan local interfaces instead
             return findLocalPrefixConflict(prefix, findIfaceName(klass, thiz));
         }
         Object mPrivateAddressCoordinator = field_mPrivateAddressCoordinator.get(thiz);
         Class<?> privateAddressCoordinator = mPrivateAddressCoordinator.getClass();
         // Android 12+
-        Method m_getConflictPrefix = ReflectUtils.findMethod(privateAddressCoordinator, "getConflictPrefix");
+        Method m_getConflictPrefix =
+                ReflectUtils.findMethod(privateAddressCoordinator, "getConflictPrefix");
         if (m_getConflictPrefix != null) {
             Object conflict = m_getConflictPrefix.invoke(mPrivateAddressCoordinator, prefix);
             return conflict != null ? "conflicts with " + conflict : null;
         }
 
         // Android 11
-        Method m_isDownstreamPrefixInUse = ReflectUtils.findMethod(privateAddressCoordinator, "isDownstreamPrefixInUse");
-        Method m_isConflictWithUpstream = ReflectUtils.findMethod(privateAddressCoordinator, "isConflictWithUpstream");
+        Method m_isDownstreamPrefixInUse =
+                ReflectUtils.findMethod(privateAddressCoordinator, "isDownstreamPrefixInUse");
+        Method m_isConflictWithUpstream =
+                ReflectUtils.findMethod(privateAddressCoordinator, "isConflictWithUpstream");
         if (m_isDownstreamPrefixInUse != null && m_isConflictWithUpstream != null) {
             if ((boolean) m_isDownstreamPrefixInUse.invoke(mPrivateAddressCoordinator, prefix)) {
                 return "conflicts with downstream prefix";
@@ -291,7 +321,7 @@ public class MainHook implements IXposedHookLoadPackage {
             return null;
         }
 
-        XposedBridge.log("[" + TAG + "] [Error]: [isConflictPrefix] method not found.");
+        logE("[Error]: [isConflictPrefix] method not found.", null);
         return null;
     }
 
@@ -309,7 +339,8 @@ public class MainHook implements IXposedHookLoadPackage {
         return bssid;
     }
 
-    private static String findIfaceName(Class<?> klass, Object thiz) {        try {
+    private static String findIfaceName(Class<?> klass, Object thiz) {
+        try {
             Field field = ReflectUtils.findField(klass, "mIfaceName");
             if (field != null) {
                 Object value = field.get(thiz);
@@ -322,7 +353,7 @@ public class MainHook implements IXposedHookLoadPackage {
         return null;
     }
 
-    private static void reportEffectiveIp(final String ifaceName) {
+    private void reportEffectiveIp(final String ifaceName) {
         String ip = null;
         for (int attempt = 0; attempt < 10 && ip == null; attempt++) {
             if (attempt > 0) {
@@ -360,9 +391,9 @@ public class MainHook implements IXposedHookLoadPackage {
             values.put(ConfigContract.COL_EFFECTIVE_IP, ip);
             context.getContentResolver().update(ConfigContract.CONTENT_URI, values, null, null);
             sLastEffectiveIp = ip;
-            XposedBridge.log("[" + TAG + "] [Success] effective IP: " + ip + " (" + ifaceName + ")");
+            logI("[Success] effective IP: " + ip + " (" + ifaceName + ")");
         } catch (Throwable throwable) {
-            XposedBridge.log("[" + TAG + "] [Warning]: write effective IP failed: " + throwable);
+            logW("[Warning]: write effective IP failed: " + throwable);
         }
     }
 
@@ -404,7 +435,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 }
             }
         } catch (Throwable throwable) {
-            XposedBridge.log("[" + TAG + "] [Warning] conflict scan failed: " + throwable);
+            logW("[Warning] conflict scan failed: " + throwable);
         }
         return null;
     }
@@ -416,291 +447,278 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
-        ClassLoader classLoader = lpparam.classLoader;
-//        XposedBridge.log("["+TAG+"] [handleLoadPackage] packageName: "
-//                + lpparam.packageName + "-" + lpparam.processName + "-" + classLoader
-//        );
+    public void onModuleLoaded(ModuleLoadedParam param) {
+        logI("[ModuleLoaded] " + param.getProcessName()
+                + ", API " + getApiVersion()
+                + ", framework " + getFrameworkName() + " (" + getFrameworkVersionCode() + ")");
+    }
 
-        // 固定热点ip
-        final String className = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P ? className_P :
-                className_Q;
-        final String methodName = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? methodName_R :
-                methodName_P_Q;
+    @Override
+    public void onSystemServerStarting(SystemServerStartingParam param) {
+        // System server replaces the first package lifecycle phase in the modern API.
+        installHooks(param.getClassLoader());
+    }
 
-        // 安卓9-10
-        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P ||
-                Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
-            // 安卓框架
-            findAndHookMethod(className, classLoader, methodName,
-                    new XC_MethodReplacement() {
-                        @Override
-                        protected Object replaceHookedMethod(MethodHookParam param) {
-                            Config config = readConfig();
-                            return config != null && isValidIpv4(config.ip)
-                                    ? config.ip : WIFI_HOST_IFACE_ADDR;
-                        }
-                    });
+    @Override
+    public void onPackageReady(PackageReadyParam param) {
+        // Only the first (main) package of a process needs to install the hooks.
+        if (!param.isFirstPackage()) {
+            return;
         }
-        // 安卓11+
-        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        installHooks(param.getClassLoader());
+    }
+
+    private synchronized void installHooks(ClassLoader classLoader) {
+        if (hooksInstalled) {
+            return;
+        }
+        hooksInstalled = true;
+        final int sdk = Build.VERSION.SDK_INT;
+        logI("[Init] installing hooks, sdk=" + sdk);
+
+        // ---------------- 1. 固定热点 IPv4 地址 ----------------
+        if (sdk <= Build.VERSION_CODES.Q) {
+            // Android 9 (P) / 10 (Q): replace getRandomWifiIPv4Address() directly.
+            final String className = sdk <= Build.VERSION_CODES.P ? className_P : className_Q;
             try {
-                Constructor<?> ctor_LinkAddress = LinkAddress.class.getDeclaredConstructor(String.class);
-                Constructor<?> ctor_IpPrefix = IpPrefix.class.getDeclaredConstructor(String.class);
-
                 Class<?> klass = classLoader.loadClass(className);
-                Method method = ReflectUtils.findMethod(klass, methodName);
+                Method method = ReflectUtils.findMethod(klass, methodName_P_Q);
                 if (method == null) {
-                    XposedBridge.log("[" + TAG + "] [Error]: [" + methodName + "] not found in class " + klass.getName());
-                    return;
+                    logW("[Warning]: [" + methodName_P_Q + "] not found in " + className);
                 } else {
-                    XposedBridge.log("[" + TAG + "] [Success]: [" + methodName + "] found in " + lpparam.processName);
+                    hook(method).intercept(chain -> {
+                        Config config = readConfig();
+                        return config != null && isValidIpv4(config.ip)
+                                ? config.ip : WIFI_HOST_IFACE_ADDR;
+                    });
+                    logI("[Success]: hooked " + className + "." + methodName_P_Q);
                 }
+            } catch (Throwable throwable) {
+                logW("[Warning]: IPv4 hook (legacy) failed: " + throwable);
+            }
+        } else {
+            // Android 11+: hook IpServer.requestIpv4Address().
+            try {
+                final Constructor<?> ctorLinkAddress =
+                        LinkAddress.class.getDeclaredConstructor(String.class);
+                final Constructor<?> ctorIpPrefix =
+                        IpPrefix.class.getDeclaredConstructor(String.class);
+                Class<?> klass = classLoader.loadClass(className_Q);
+                Method method = ReflectUtils.findMethod(klass, methodName_R);
+                if (method == null) {
+                    logW("[Warning]: [" + methodName_R + "] not found in " + klass.getName());
+                } else {
+                    hook(method).intercept(chain -> {
+                        final Object thiz = chain.getThisObject();
+                        Field fieldInterfaceType = ReflectUtils.findField(klass, "mInterfaceType");
+                        int interfaceType = 0;
+                        if (fieldInterfaceType == null) {
+                            logW("[Warning]: field mInterfaceType not found.");
+                        } else {
+                            interfaceType = fieldInterfaceType.getInt(thiz);
+                        }
 
-                XposedBridge.hookMethod(method,
-                        new XC_MethodHook() {
-                            @Override
-                            protected void beforeHookedMethod(XC_MethodHook.MethodHookParam param) throws Throwable {
-                                super.beforeHookedMethod(param);
+                        String address = AddressMap.get(interfaceType);
+                        Config config = null;
+                        if (interfaceType == TETHERING_WIFI
+                                || interfaceType == TETHERING_ETHERNET) {
+                            config = readConfig();
+                        }
+                        if (config != null && interfaceType == TETHERING_WIFI
+                                && isValidIpv4(config.ip)) {
+                            address = config.ip + "/24";
+                        } else if (config != null && interfaceType == TETHERING_ETHERNET
+                                && isValidIpv4(config.ethernetIp)) {
+                            address = config.ethernetIp + "/24";
+                        }
 
-//                                XposedBridge.log("[" + TAG + "] [Success Hook]: [" + methodName + "] found in " + StackUtils.getStackTraceString());
+                        final LinkAddress linkAddress =
+                                (LinkAddress) ctorLinkAddress.newInstance(address);
+                        final IpPrefix prefix = (IpPrefix) ctorIpPrefix.newInstance(address);
 
-                                Field field_mInterfaceType = ReflectUtils.findField(klass, "mInterfaceType");
-                                int mInterfaceType = 0;
-                                if(field_mInterfaceType == null){
-                                    // avoid exception
-                                    XposedBridge.log("[" + TAG + "] [Warning]: [" + WIFI_HOST_IFACE_ADDR + "] field_mInterfaceType not found.");
-                                }else{
-                                    mInterfaceType = field_mInterfaceType.getInt(param.thisObject);
-                                }
+                        Object result = null;
+                        boolean replaced = false;
+                        if (address != null
+                                && StackUtils.isCallingFrom(className_Q, callerMethodName_Q)) {
+                            String conflict = getConflictReason(klass, thiz, prefix);
+                            if (conflict != null) {
+                                logW(address + " " + conflict + ", do not replace.");
+                            } else {
+                                logI("[Success Edit]:" + address);
+                                result = linkAddress;
+                                replaced = true;
+                            }
+                        }
+                        if (!replaced) {
+                            result = chain.proceed();
+                        }
 
-                                String address = AddressMap.get(mInterfaceType);
-                                Config config = null;
-                                if (mInterfaceType == TETHERING_WIFI
-                                        || mInterfaceType == TETHERING_ETHERNET) {
-                                    config = readConfig();
-                                }
-                                if (config != null && mInterfaceType == TETHERING_WIFI
-                                        && isValidIpv4(config.ip)) {
-                                    address = config.ip + "/24";
-                                } else if (config != null && mInterfaceType == TETHERING_ETHERNET
-                                        && isValidIpv4(config.ethernetIp)) {
-                                    address = config.ethernetIp + "/24";
-                                }
-
-                                final LinkAddress mLinkAddress = (LinkAddress) ctor_LinkAddress.newInstance(address);
-                                final IpPrefix prefix = (IpPrefix) ctor_IpPrefix.newInstance(address);
-
-                                if (address != null && StackUtils.isCallingFrom(className, callerMethodName_Q)) {
-                                    String conflict = getConflictReason(klass, param.thisObject, prefix);
-                                    if (conflict != null) {
-                                        XposedBridge.log("[" + TAG + "] [Warning] " + address
-                                                + " " + conflict + ", do not replace.");
-                                    } else {
-                                        XposedBridge.log("[" + TAG + "] [Success Edit]:" + address);
-                                        param.setResult(mLinkAddress);
-                                    }
+                        // afterHook: report the effective Wi-Fi tethering IP.
+                        try {
+                            Field fieldType = ReflectUtils.findField(klass, "mInterfaceType");
+                            int type = fieldType != null
+                                    ? fieldType.getInt(thiz) : TETHERING_INVALID;
+                            if (type == TETHERING_WIFI
+                                    && StackUtils.isCallingFrom(className_Q, callerMethodName_Q)) {
+                                String ifaceName = findIfaceName(klass, thiz);
+                                if (ifaceName != null) {
+                                    final String name = ifaceName;
+                                    new Thread(() -> reportEffectiveIp(name)).start();
                                 }
                             }
-
-                            @Override
-                            protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                                super.afterHookedMethod(param);
-                                try {
-                                    Field fieldType = ReflectUtils.findField(klass, "mInterfaceType");
-                                    int type = fieldType != null
-                                            ? fieldType.getInt(param.thisObject) : TETHERING_INVALID;
-                                    if (type != TETHERING_WIFI) {
-                                        return;
-                                    }
-                                    if (!StackUtils.isCallingFrom(className, callerMethodName_Q)) {
-                                        return;
-                                    }
-                                    String ifaceName = findIfaceName(klass, param.thisObject);
-                                    if (ifaceName == null) {
-                                        return;
-                                    }
-                                    new Thread(() -> reportEffectiveIp(ifaceName)).start();
-                                } catch (Throwable ignored) {
-                                }
-                            }
-                        });
-            } catch (Exception exception) {
-//                XposedBridge.log("[" + TAG + "] exception in " + lpparam.packageName + ": " + exception);
+                        } catch (Throwable ignored) {
+                        }
+                        return result;
+                    });
+                    logI("[Success]: hooked " + className_Q + "." + methodName_R);
+                }
+            } catch (Throwable throwable) {
+                logW("[Warning]: IPv4 hook failed: " + throwable);
             }
         }
 
-        // 阻止热点下发IPv6 (Android 11+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !sIpv6BlockHookInstalled) {
+        // ---------------- 2. 阻止热点下发 IPv6 (Android 11+) ----------------
+        if (sdk >= Build.VERSION_CODES.R) {
             try {
                 Class<?> klassIpServer = classLoader.loadClass(className_Q);
-                Method method = ReflectUtils.findMethod(klassIpServer, "updateUpstreamIPv6LinkProperties");
+                Method method =
+                        ReflectUtils.findMethod(klassIpServer, "updateUpstreamIPv6LinkProperties");
                 if (method == null) {
-                    XposedBridge.log("[" + TAG + "] [Warning]: [" + "updateUpstreamIPv6LinkProperties"
-                            + "] not found in " + lpparam.processName);
+                    logW("[Warning]: [updateUpstreamIPv6LinkProperties] not found.");
                 } else {
-                    Field field_mInterfaceType = ReflectUtils.findField(klassIpServer, "mInterfaceType");
-                    XposedBridge.hookMethod(method, new XC_MethodHook() {
-                        @Override
-                        protected void beforeHookedMethod(MethodHookParam param) throws Throwable {
-                            super.beforeHookedMethod(param);
-                            // keep the null-LinkProperties path so stale RA params get cleared
-                            if (param.args[0] == null) {
-                                return;
-                            }
-                            int type = field_mInterfaceType != null
-                                    ? field_mInterfaceType.getInt(param.thisObject) : -1;
-                            if (type != TETHERING_WIFI) {
-                                return;
-                            }
-                            Config config = readConfig();
-                            if (config == null || !config.blockIpv6Enabled) {
-                                return;
-                            }
-                            // skip RA params, so no IPv6 prefix/default route is advertised downstream
-                            param.setResult(null);
-                            XposedBridge.log("[" + TAG + "] [Success] IPv6: blocked downstream RA for Wi-Fi tethering.");
+                    Field fieldInterfaceType =
+                            ReflectUtils.findField(klassIpServer, "mInterfaceType");
+                    hook(method).intercept(chain -> {
+                        // keep the null-LinkProperties path so stale RA params get cleared
+                        if (chain.getArgs().isEmpty() || chain.getArg(0) == null) {
+                            return chain.proceed();
                         }
+                        int type = fieldInterfaceType != null
+                                ? fieldInterfaceType.getInt(chain.getThisObject()) : -1;
+                        if (type != TETHERING_WIFI) {
+                            return chain.proceed();
+                        }
+                        Config config = readConfig();
+                        if (config == null || !config.blockIpv6Enabled) {
+                            return chain.proceed();
+                        }
+                        // skip RA params, so no IPv6 prefix/default route is advertised downstream
+                        logI("[Success] IPv6: blocked downstream RA for Wi-Fi tethering.");
+                        return null;
                     });
-                    XposedBridge.log("[" + TAG + "] [Success]: [" + "updateUpstreamIPv6LinkProperties"
-                            + "] found in " + lpparam.processName);
-                    sIpv6BlockHookInstalled = true;
+                    logI("[Success]: hooked updateUpstreamIPv6LinkProperties");
                 }
             } catch (ClassNotFoundException ignored) {
                 // IpServer is not visible from this process
             } catch (Throwable throwable) {
-                XposedBridge.log("[" + TAG + "] [Error]: IPv6 block hook failed: " + throwable);
+                logE("[Error]: IPv6 block hook failed: " + throwable, throwable);
             }
         }
 
-        //固定5G热点信道 (Android 9-11)
-        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P ||
-                Build.VERSION.SDK_INT == Build.VERSION_CODES.Q |
-                        Build.VERSION.SDK_INT == Build.VERSION_CODES.R) {
-            // TODO
-        }
-        // Android 12+
-        else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.S) {
-            // TODO
-        }
-        // Android 13+
-        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+        // ---------------- 3. 固定 5G 热点信道 / 带宽 (Android 12L+) ----------------
+        if (sdk >= Build.VERSION_CODES.S_V2) {
             try {
-                for (Constructor<?> ctor : SoftApConfiguration.class.getDeclaredConstructors()) {
-                    XposedBridge.hookMethod(ctor,
-                            new XC_MethodHook() {
-                                @Override
-                                protected void beforeHookedMethod(XC_MethodHook.MethodHookParam param) throws Throwable {
-                                    super.beforeHookedMethod(param);
-
-                                    // staticBSSID / random-each-start: read app config, takes effect on next hotspot start
-                                    Config config = readConfig();
-                                    if (config != null && config.bssidEnabled) {
-                                        String bssid = config.randomMacEachTime
-                                                ? randomBssid(config.bssid) : config.bssid;
-                                        try {
-                                            param.args[1] = MacAddress.fromString(bssid);
-                                            XposedBridge.log("[" + TAG + "] [Success] "
-                                                    + (config.randomMacEachTime
-                                                    ? "random BSSID: " : "static BSSID: ")
-                                                    + bssid);
-                                        } catch (Throwable throwable) {
-                                            XposedBridge.log("[" + TAG + "] [Error] invalid BSSID: "
-                                                    + bssid + ", " + throwable);
-                                        }
-                                    }
-
-                                    SparseIntArray channels = (SparseIntArray) param.args[4];
-                                    int channel5gIndex = channels.indexOfKey(BAND_5GHZ);
-
-                                    Set<Integer> allowedAcsChannels5g = (Set<Integer>) param.args[21];
-
-                                    // config has set 5G channel
-                                    if (channel5gIndex >= 0) {
-                                        int channel = channels.get(BAND_5GHZ);
-
-                                        // 5GHz + allowedAcsChannels5g.size == 0
-                                        if (channel == 0 && allowedAcsChannels5g.size() == 0) {
-                                            if (config == null || !config.lock5gEnabled) {
-                                                XposedBridge.log("[" + TAG + "] [Info] 5G lock disabled, keep defaults.");
-                                            } else {
-                                                Set<Integer> lockChannels = parse5gChannels(config.lock5gChannels);
-                                                int lockWidth = bandwidthToWidth(config.lock5gBandwidth);
-                                                if (lockChannels.isEmpty() || lockWidth < 0) {
-                                                    XposedBridge.log("[" + TAG + "] [Warning] invalid 5G config: channels="
-                                                            + config.lock5gChannels + ", bandwidth="
-                                                            + config.lock5gBandwidth + ", keep defaults.");
-                                                } else {
-                                                    // 5G ACS channels
-                                                    param.args[21] = lockChannels;
-                                                    // max bandwidth
-                                                    param.args[23] = lockWidth;
-                                                    XposedBridge.log("[" + TAG + "] [Success] 5G lock: channels="
-                                                            + lockChannels + ", bandwidth="
-                                                            + config.lock5gBandwidth + "MHz, width=" + lockWidth);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                            });
+                Class<?> softApConfiguration = classLoader.loadClass(
+                        "android.net.wifi.SoftApConfiguration");
+                for (Constructor<?> constructor : softApConfiguration.getDeclaredConstructors()) {
+                    hook(constructor).intercept(chain -> {
+                        Object[] args = chain.getArgs().toArray();
+                        try {
+                            applySoftApConfig(args);
+                        } catch (Throwable throwable) {
+                            logE("[Error] apply SoftApConfiguration failed", throwable);
+                        }
+                        return chain.proceed(args);
+                    });
                 }
-
-            } catch (Exception exception) {
-                XposedBridge.log("[" + TAG + "] exception in " + lpparam.packageName + ": " + exception);
+                logI("[Success]: hooked SoftApConfiguration constructors");
+            } catch (Throwable throwable) {
+                logW("[Warning]: SoftApConfiguration hook failed: " + throwable);
             }
         }
 
-        //隐藏热点类型 (Android 10+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // ---------------- 4. 隐藏热点计费网络标记 (Android 10+) ----------------
+        if (sdk >= Build.VERSION_CODES.Q) {
             try {
-                Class<?> klass = classLoader.loadClass("android.net.dhcp.DhcpServingParamsParcelExt");
+                Class<?> klass = classLoader.loadClass(
+                        "android.net.dhcp.DhcpServingParamsParcelExt");
                 Method method = ReflectUtils.findMethod(klass, "setMetered");
                 if (method == null) {
-                    XposedBridge.log("[" + TAG + "] [Error]: [" + "setMetered" + "] not found in class " + klass.getName());
-                }else {
-                    XposedBridge.log("[" + TAG + "] [Success]: [" + "setMetered" + "] found in " + lpparam.processName);
+                    logW("[Warning]: [setMetered] not found in " + klass.getName());
+                } else {
+                    hook(method).intercept(chain -> {
+                        Object[] args = chain.getArgs().toArray();
+                        if (args.length > 0) {
+                            args[0] = false;
+                        }
+                        return chain.proceed(args);
+                    });
+                    logI("[Success]: hooked DhcpServingParamsParcelExt.setMetered");
                 }
+            } catch (Throwable throwable) {
+                logW("[Warning]: metered hook failed: " + throwable);
+            }
+        }
+    }
 
-                XposedBridge.hookMethod(method,
-                        new XC_MethodHook() {
-                            @Override
-                            protected void beforeHookedMethod(XC_MethodHook.MethodHookParam param) throws Throwable {
-                                super.beforeHookedMethod(param);
-                                param.args[0] = false;
-                            }
-                        });
+    /**
+     * Applies BSSID / 5 GHz channel / bandwidth overrides to a
+     * {@link SoftApConfiguration} constructor argument array.
+     */
+    @SuppressWarnings("unchecked")
+    private void applySoftApConfig(Object[] args) {
+        // Only the full internal constructor (>= 24 params) carries the fields we touch.
+        if (args == null || args.length < 24) {
+            return;
+        }
 
-
-                Class<?> klassAccessPoint = classLoader.loadClass("android.net.wifi.WifiConfiguration");
-                Method method_isMetered = ReflectUtils.findMethod(klass, "isMetered");
-                if (method_isMetered == null) {
-                    XposedBridge.log("[" + TAG + "] [Error]: [" + "isMetered" + "] not found in class " + klassAccessPoint.getName());
-                }else {
-                    XposedBridge.log("[" + TAG + "] [Success]: [" + "isMetered" + "] found in " + lpparam.processName);
-                }
-
-                XposedBridge.hookMethod(method,
-                        new XC_MethodHook() {
-                            @Override
-                            protected void beforeHookedMethod(XC_MethodHook.MethodHookParam param) throws Throwable {
-                                super.beforeHookedMethod(param);
-//                                param.setResult(false);
-                                XposedBridge.log("[" + TAG + "] [Success]: [" + "isMetered" + "] stack:\n" + StackUtils.getStackTraceString());
-
-                            }
-                        });
-
-
-
-
-            } catch (Exception exception) {
-//                XposedBridge.log("[" + TAG + "] exception in " + lpparam.packageName + ": " + exception);
+        // staticBSSID / random-each-start: read app config, takes effect on next hotspot start
+        Config config = readConfig();
+        if (config != null && config.bssidEnabled) {
+            String bssid = config.randomMacEachTime
+                    ? randomBssid(config.bssid) : config.bssid;
+            try {
+                args[1] = MacAddress.fromString(bssid);
+                logI("[Success] " + (config.randomMacEachTime
+                        ? "random BSSID: " : "static BSSID: ") + bssid);
+            } catch (Throwable throwable) {
+                logE("[Error] invalid BSSID: " + bssid, throwable);
             }
         }
 
+        SparseIntArray channels = (SparseIntArray) args[4];
+        if (channels == null) {
+            return;
+        }
+        Set<Integer> allowedAcsChannels5g = (Set<Integer>) args[21];
+        int channel5gIndex = channels.indexOfKey(BAND_5GHZ);
+
+        // config has set 5G channel
+        if (channel5gIndex >= 0) {
+            int channel = channels.get(BAND_5GHZ);
+
+            // 5GHz + allowedAcsChannels5g.size == 0
+            if (channel == 0 && (allowedAcsChannels5g == null || allowedAcsChannels5g.isEmpty())) {
+                if (config == null || !config.lock5gEnabled) {
+                    logI("[Info] 5G lock disabled, keep defaults.");
+                } else {
+                    Set<Integer> lockChannels = parse5gChannels(config.lock5gChannels);
+                    int lockWidth = bandwidthToWidth(config.lock5gBandwidth);
+                    if (lockChannels.isEmpty() || lockWidth < 0) {
+                        logW("[Warning] invalid 5G config: channels="
+                                + config.lock5gChannels + ", bandwidth="
+                                + config.lock5gBandwidth + ", keep defaults.");
+                    } else {
+                        // 5G ACS channels
+                        args[21] = lockChannels;
+                        // max bandwidth
+                        args[23] = lockWidth;
+                        logI("[Success] 5G lock: channels=" + lockChannels
+                                + ", bandwidth=" + config.lock5gBandwidth
+                                + "MHz, width=" + lockWidth);
+                    }
+                }
+            }
+        }
     }
-
-
 }
