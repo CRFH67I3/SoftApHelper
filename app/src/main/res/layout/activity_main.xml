@@ -1,18 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/root_scroll"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/background"
-    android:fillViewport="true"
-    android:scrollbars="none">
+    android:orientation="vertical">
 
-    <LinearLayout
+    <!-- Opaque scrim behind the (transparent) status bar; height set to the system inset.
+         Keeps scrolled content from ever showing through the clock/icons. -->
+    <View
+        android:id="@+id/status_scrim"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:layout_height="0dp"
+        android:background="@color/background" />
 
-        <!-- ===== Header (draws under the transparent status bar) ===== -->
+    <ScrollView
+        android:id="@+id/root_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/background"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+        <!-- ===== Header ===== -->
         <LinearLayout
             android:id="@+id/header"
             android:layout_width="match_parent"
@@ -351,4 +367,12 @@
                 android:layout_height="8dp" />
         </LinearLayout>
     </LinearLayout>
-</ScrollView>
+    </ScrollView>
+
+    <!-- Opaque scrim behind the (transparent) navigation bar. -->
+    <View
+        android:id="@+id/nav_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:background="@color/background" />
+</LinearLayout>

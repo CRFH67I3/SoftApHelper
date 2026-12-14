@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.AdapterView;
@@ -138,15 +139,15 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Immersive layout: content extends below the system bars, but the status and navigation
-     * bars keep an OPAQUE background so scrolled content never shows through the clock / icons.
-     * Colors are resolved from the active theme (light/dark), so the surrounding UI stays seamless.
+     * Immersive (edge-to-edge) layout. System bars are transparent; because Android 15+ enforces
+     * edge-to-edge and ignores {@code setStatusBarColor}, the app draws its own opaque scrim
+     * Views behind the status / navigation bars (see {@link #applySystemBarInsets()}). This keeps
+     * scrolled content from showing through the clock/icons while staying seamless with the page.
      */
     private void setupEdgeToEdge() {
         Window window = getWindow();
-        final int barColor = resolveColor(android.R.attr.colorPrimaryDark);
-        window.setStatusBarColor(barColor);
-        window.setNavigationBarColor(barColor);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.setStatusBarContrastEnforced(false);
             window.setNavigationBarContrastEnforced(false);
@@ -154,7 +155,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false);
         } else {
-            // Lay out behind the bars, while the bars themselves stay colored (not transparent).
+            // Lay out behind the bars; the scrim Views provide the opaque background.
             window.getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -162,35 +163,32 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Resolves a theme attribute (e.g. colorPrimaryDark) to an ARGB color. */
-    private int resolveColor(int attr) {
-        android.util.TypedValue value = new android.util.TypedValue();
-        if (getTheme().resolveAttribute(attr, value, true)) {
-            if (value.resourceId != 0) {
-                return getResources().getColor(value.resourceId, getTheme());
-            }
-            return value.data;
-        }
-        return Color.TRANSPARENT;
-    }
-
-    /** Pads the header/content so nothing is hidden behind the status or navigation bars. */
+    /**
+     * Sizes the opaque status/navigation bar scrims to the current system-bar insets so the
+     * content area sits strictly between them (nothing scrolls behind the clock/icons).
+     */
     private void applySystemBarInsets() {
-        final View root = findViewById(R.id.root_scroll);
-        final View header = findViewById(R.id.header);
-        if (root == null || header == null) {
+        final View root = findViewById(R.id.root);
+        final View statusScrim = findViewById(R.id.status_scrim);
+        final View navScrim = findViewById(R.id.nav_scrim);
+        if (root == null || statusScrim == null || navScrim == null) {
             return;
         }
-        final int headerBaseTop = header.getPaddingTop();
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int top = insets.getSystemWindowInsetTop();
-            int bottom = insets.getSystemWindowInsetBottom();
-            header.setPadding(header.getPaddingLeft(), headerBaseTop + top,
-                    header.getPaddingRight(), header.getPaddingBottom());
-            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(),
-                    v.getPaddingRight(), bottom);
+            setViewHeight(statusScrim, insets.getSystemWindowInsetTop());
+            setViewHeight(navScrim, insets.getSystemWindowInsetBottom());
             return insets;
         });
+        // Apply once immediately in case insets are already available.
+        root.requestApplyInsets();
+    }
+
+    private static void setViewHeight(View view, int height) {
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        if (lp.height != height) {
+            lp.height = height;
+            view.setLayoutParams(lp);
+        }
     }
 
     private void openHotspotSettings() {
