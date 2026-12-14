@@ -1,6 +1,7 @@
 package com.xhy.xp.softaphelper;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -132,6 +133,7 @@ public class MainActivity extends Activity {
                 v -> channels5gInput.setText(R.string.lock5g_channels_preset_2));
         findViewById(R.id.save_bssid).setOnClickListener(v -> saveConfig());
         findViewById(R.id.open_hotspot_settings).setOnClickListener(v -> openHotspotSettings());
+        findViewById(R.id.reset_default).setOnClickListener(v -> confirmRestoreDefault());
         updateStatus();
     }
 
@@ -186,6 +188,50 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, R.string.no_settings_page, Toast.LENGTH_SHORT).show();
             }
         }
+    }
+
+    private void confirmRestoreDefault() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.restore_system_default)
+                .setMessage(R.string.restore_default_message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.restore, (dialog, which) -> restoreSystemDefault())
+                .show();
+    }
+
+    /** Disables every customization and restores the standard hotspot defaults. */
+    private void restoreSystemDefault() {
+        prefs.edit()
+                .putString(ConfigContract.KEY_BSSID, ConfigContract.DEFAULT_BSSID)
+                .putBoolean(ConfigContract.KEY_ENABLED, false)
+                .putBoolean(ConfigContract.KEY_RANDOM_MAC_EACH_TIME, false)
+                .putString(ConfigContract.KEY_IP, ConfigContract.DEFAULT_IP)
+                .putString(ConfigContract.KEY_ETHERNET_IP, ConfigContract.DEFAULT_ETHERNET_IP)
+                .putBoolean(ConfigContract.KEY_5G_ENABLED, false)
+                .putString(ConfigContract.KEY_5G_CHANNELS, ConfigContract.DEFAULT_5G_CHANNELS)
+                .putInt(ConfigContract.KEY_5G_BANDWIDTH, ConfigContract.DEFAULT_5G_BANDWIDTH)
+                .putBoolean(ConfigContract.KEY_BLOCK_IPV6, false)
+                .remove(ConfigContract.KEY_EFFECTIVE_IP)
+                .apply();
+
+        currentWifiIp = ConfigContract.DEFAULT_IP;
+        currentEthernetIp = ConfigContract.DEFAULT_ETHERNET_IP;
+
+        bssidInput.setText(ConfigContract.DEFAULT_BSSID);
+        enableSwitch.setChecked(false);
+        randomMacSwitch.setChecked(false);
+        String ip = radioEthernet.isChecked() ? currentEthernetIp : currentWifiIp;
+        ipInput.setText(ip);
+        selectSpinnerPreset(ipSpinner1, IP_PRESETS_1, ip);
+        selectSpinnerPreset(ipSpinner2, IP_PRESETS_2, ip);
+        enable5gSwitch.setChecked(false);
+        channels5gInput.setText(ConfigContract.DEFAULT_5G_CHANNELS);
+        bandwidth5gSpinner.setSelection(
+                bandwidthIndex(ConfigContract.DEFAULT_5G_BANDWIDTH));
+        blockIpv6Switch.setChecked(false);
+
+        updateStatus();
+        Toast.makeText(this, R.string.restored_default_toast, Toast.LENGTH_SHORT).show();
     }
 
     @Override

@@ -30,6 +30,11 @@
     <string name="save">保存配置</string>
     <string name="apply_on_restart_hint">修改后需重新开启热点才能生效</string>
     <string name="open_hotspot_settings">打开系统热点设置</string>
+    <string name="restore_system_default">恢复系统默认</string>
+    <string name="restore_default_message">将关闭 BSSID 替换、5G 锁定、IPv6 拦截等所有自定义，并恢复默认热点 IP。修改在下次开启热点后生效。</string>
+    <string name="restore">恢复</string>
+    <string name="cancel">取消</string>
+    <string name="restored_default_toast">已恢复系统默认</string>
     <string name="no_settings_page">未找到热点设置页面</string>
     <string name="saved_toast">已保存</string>
     <string name="invalid_bssid">BSSID 格式应为 aa:bb:cc:dd:ee:ff</string>

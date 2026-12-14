@@ -312,6 +312,17 @@
                 android:textColor="@color/accent"
                 android:textSize="14sp" />
 
+            <Button
+                android:id="@+id/reset_default"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="6dp"
+                android:background="?android:attr/selectableItemBackground"
+                android:text="@string/restore_system_default"
+                android:textAllCaps="false"
+                android:textColor="@color/accent"
+                android:textSize="14sp" />
+
             <!-- Status -->
             <LinearLayout
                 android:layout_width="match_parent"
